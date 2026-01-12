@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DIY Workshop Registration</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<script src="https://cdn.tailwindcss.com"></script>    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <style>
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+    </style>
+</head>
+<body>
+    <div id="app"></div>
+
+    <script>
+        // Firebase Configuration - Replace these with your own Firebase project credentials
+       const firebaseConfig = {
+  apiKey: "AIzaSyBJBuMLns-1xBRlFDoEv7m2gce614aM164",
+  authDomain: "workshop-registration-for-fll.firebaseapp.com",
+  databaseURL: "https://workshop-registration-for-fll-default-rtdb.firebaseio.com",
+  projectId: "workshop-registration-for-fll",
+  storageBucket: "workshop-registration-for-fll.firebasestorage.app",
+  messagingSenderId: "701082288432",
+  appId: "1:701082288432:web:4a47e961c2471c6df408f5",
+  measurementId: "G-0HDSJ3PS41"
+};
+
+        // Initialize Firebase
+        let database;
+        let firebaseInitialized = false;
+        
+        try {
+            if (!firebase.apps.length) {
+                firebase.initializeApp(firebaseConfig);
+            }
+            database = firebase.database();
+            firebaseInitialized = true;
+            console.log('Firebase initialized successfully');
+        } catch (error) {
+            console.error('Firebase initialization error:', error);
+            alert('⚠️ Firebase not configured. To enable cross-device syncing:\n\n1. Create a free Firebase project at firebase.google.com\n2. Enable Realtime Database\n3. Replace the firebaseConfig in the code with your credentials\n\nThe app will work locally without syncing for now.');
+        }
+
+        // Team database
+        const teams = {
+            "16188": "Archers",
+            "23767": "JJaM 'n WaffLes MM...",
+            "26706": "Fossilized",
+            "30787": "Lego Ravens",
+            "39001": "Skywalker Squirrels",
+            "40877": "ATA Wolfpack",
+            "49055": "Bombastic Builder Bees",
+            "50981": "The Bricktastic Beaver Builder Knights of Noodle",
+            "55487": "Earth Builders",
+            "55957": "Nuclear Axolotls",
+            "56661": "Dynosaurs",
+            "57605": "BananaBot",
+            "58444": "Purring Fury",
+            "58690": "Synafactors",
+            "60493": "The Lego Krafters",
+            "61884": "Building Bananas",
+            "62105": "Waves, Flames and Games",
+            "62685": "Electro Engineers",
+            "62725": "MASTERMINDZ",
+            "62999": "I-ROBOT",
+            "63860": "St. Cecilia Middle School Sleep Deprived Cyclonebots",
+            "64079": "LEGO Pups",
+            "64393": "7-Headed Flying Chicken Squirrels",
+            "65280": "CIRCUIT BREAKERS",
+            "65622": "The Riveteers",
+            "66753": "Ashland Earthworms",
+            "67133": "Kraxberger Gearheads Lego Robotics Challenge Team",
+            "68234": "Code Crushers PDX",
+            "68532": "CLA Explorers 1",
+            "68909": "Krakens",
+            "69367": "REACH for Robotics",
+            "69866": "Digital Diggers",
+            "69923": "The Dig Bots",
+            "70004": "Grinches",
+            "70006": "Indiana Girls",
+            "70511": "FLL Computer Cookies",
+            "70536": "AVESTA BOTS",
+            "70589": "Portland LEGO Masters",
+            "70623": "Golden MINED",
+            "70695": "The Wild Kings",
+            "71024": "RoboMania",
+            "71076": "Unearthed Rising Legends",
+            "71195": "Techno Squad",
+            "71327": "Compass Dino-Mights",
+            "71467": "L.E.G.O. (Lost Excavation & Gadget Operators)",
+            "71529": "WildBots",
+            "71736": "Fire Dogs",
+            "71737": "Lego Wizards",
+            "71906": "The Electric Engineers",
+            "72087": "B.O.B. Squad Elite",
+            "72825": "Lego Legends",
+            "73299": "Yantra",
+            "73315": "Lego Studs",
+            "73374": "Jaguar Botz",
+            "73692": "The Dino Bricks",
+            "73761": "Creative Dragons",
+            "74003": "Danger Kitty 2025",
+            "74609": "Circuit_Breakers",
+            "74653": "Lego Dragons"
+        };
+
+        // App state
+        let state = {
+            view: 'home',
+            teamNumber: '',
+            detectedTeamName: '',
+            error: '',
+            success: '',
+            registrations: [],
+            kitInventory: {
+                arduino: { total: 20, assigned: 0, name: 'Arduino Kit (70511)' },
+                robot: { total: 20, assigned: 0, name: 'Robot Kit (70695)' },
+                stem: { total: 20, assigned: 0, name: 'STEM Projects (71676)' }
+            },
+            syncStatus: firebaseInitialized ? 'connected' : 'local only',
+            resetConfirmation: ''
+        };
+
+        // Load data from Firebase
+        function loadData() {
+            if (!firebaseInitialized) {
+                // Fallback to localStorage
+                const savedRegs = localStorage.getItem('registrations');
+                const savedInventory = localStorage.getItem('kitInventory');
+                if (savedRegs) state.registrations = JSON.parse(savedRegs);
+                if (savedInventory) state.kitInventory = JSON.parse(savedInventory);
+                render();
+                return;
+            }
+
+            // Listen for registrations updates
+            database.ref('registrations').on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (data) {
+                    state.registrations = data;
+                    if (state.view !== 'register') {
+                        render();
+                    }
+                }
+            });
+
+            // Listen for inventory updates
+            database.ref('inventory').on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (data) {
+                    state.kitInventory = data;
+                    if (state.view !== 'register') {
+                        render();
+                    }
+                }
+            });
+        }
+
+        // Save data to Firebase
+        async function saveData() {
+            // Always save to localStorage as backup
+            localStorage.setItem('registrations', JSON.stringify(state.registrations));
+            localStorage.setItem('kitInventory', JSON.stringify(state.kitInventory));
+
+            if (!firebaseInitialized) {
+                return;
+            }
+
+            try {
+                await database.ref('registrations').set(state.registrations);
+                await database.ref('inventory').set(state.kitInventory);
+                state.syncStatus = 'synced';
+            } catch (error) {
+                console.error('Firebase save error:', error);
+                state.syncStatus = 'sync failed';
+            }
+        }
+
+        // Get available kit
+        function getAvailableKit() {
+            const kits = ['arduino', 'robot', 'stem'];
+            const available = kits.filter(kit => 
+                state.kitInventory[kit].assigned < state.kitInventory[kit].total
+            );
+            
+            if (available.length === 0) return null;
+            return available[Math.floor(Math.random() * available.length)];
+        }
+
+        // Handle registration
+        async function handleRegister() {
+            state.error = '';
+            state.success = '';
+
+            if (!state.teamNumber || state.teamNumber.length < 4) {
+                state.error = 'Please enter a valid FLL team number';
+                render();
+                return;
+            }
+
+            if (!teams[state.teamNumber]) {
+                state.error = 'Team number not found. Please check your team number and try again.';
+                render();
+                return;
+            }
+
+            if (state.registrations.find(reg => reg.teamNumber === state.teamNumber)) {
+                state.error = 'This team has already registered! Each team can only receive one kit.';
+                render();
+                return;
+            }
+
+            const kitType = getAvailableKit();
+            if (!kitType) {
+                state.error = 'Sorry, all kits have been claimed! Thank you for your interest.';
+                render();
+                return;
+            }
+
+            const newRegistration = {
+                teamNumber: state.teamNumber,
+                teamName: state.detectedTeamName || 'Team ' + state.teamNumber,
+                kitType: kitType,
+                kitName: state.kitInventory[kitType].name,
+                timestamp: new Date().toISOString()
+            };
+
+            state.registrations.push(newRegistration);
+            state.kitInventory[kitType].assigned++;
+
+            state.success = `Success! Team ${state.teamNumber} has been assigned: ${state.kitInventory[kitType].name}`;
+            state.teamNumber = '';
+            state.detectedTeamName = '';
+            
+            await saveData();
+            render();
+        }
+
+        // Reset data with confirmation code
+        async function handleReset() {
+            const confirmationCode = prompt('⚠️ WARNING: This will delete ALL registrations!\n\nTo confirm, please type: RESET2025');
+            
+            if (confirmationCode === 'RESET2025') {
+                state.registrations = [];
+                state.kitInventory = {
+                    arduino: { total: 20, assigned: 0, name: 'Arduino Kit (70511)' },
+                    robot: { total: 20, assigned: 0, name: 'Robot Kit (70695)' },
+                    stem: { total: 20, assigned: 0, name: 'STEM Projects (71676)' }
+                };
+                state.view = 'home';
+                await saveData();
+                alert('✓ All data has been reset successfully.');
+                render();
+            } else if (confirmationCode !== null) {
+                alert('❌ Reset cancelled. Incorrect confirmation code.');
+            }
+        }
+
+        // Navigate
+        function navigate(view) {
+            state.view = view;
+            state.error = '';
+            state.success = '';
+            state.teamNumber = '';
+            state.detectedTeamName = '';
+            render();
+        }
+
+        // Handle team number input
+        function handleTeamNumberInput(value) {
+            if (value.toLowerCase() === 'wd3r32') {
+                state.view = 'admin';
+                state.teamNumber = '';
+                state.detectedTeamName = '';
+                render();
+                return;
+            }
+
+            // Allow letters and numbers
+            const alphanumericValue = value.replace(/[^a-zA-Z0-9]/g, '');
+            state.teamNumber = alphanumericValue;
+            
+            if (teams[alphanumericValue]) {
+                state.detectedTeamName = teams[alphanumericValue];
+            } else {
+                state.detectedTeamName = '';
+            }
+        }
+
+        // Icons as SVG
+        const icons = {
+            wrench: '<svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>',
+            package: '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="16.5" y1="9.4" x2="7.5" y2="4.21"></line><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>',
+            users: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>',
+            check: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>',
+            alert: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>'
+        };
+
+        // Team logos (placeholder - can be replaced with actual logo URLs)
+        const teamLogos = {
+            '70511': 'https://via.placeholder.com/80x80/3B82F6/FFFFFF?text=70511',
+            '70695': 'https://via.placeholder.com/80x80/10B981/FFFFFF?text=70695',
+            '71076': 'https://via.placeholder.com/80x80/8B5CF6/FFFFFF?text=71076'
+        };
+
+        // Render home view
+        function renderHome() {
+            const inv = state.kitInventory;
+            return `
+                <div class="min-h-screen bg-gradient-to-br from-blue-500 to-purple-600 p-6 flex flex-col items-center justify-center">
+                    <div class="bg-white rounded-lg shadow-2xl p-8 max-w-md w-full">
+                        <div class="text-center mb-6">
+                            <div class="flex justify-center gap-4 mb-4">
+                                <img src="${teamLogos['70511']}" alt="Team 70511" class="w-16 h-16 rounded-lg shadow-md">
+                                <img src="${teamLogos['70695']}" alt="Team 70695" class="w-16 h-16 rounded-lg shadow-md">
+                                <img src="${teamLogos['71076']}" alt="Team 71076" class="w-16 h-16 rounded-lg shadow-md">
+                                                      </div>
+                            <div class="text-purple-600 mb-4 flex justify-center">${icons.wrench}</div>
+                            <h1 class="text-3xl font-bold text-gray-800 mb-2">DIY Workshop</h1>
+                            <h2 class="text-xl text-gray-600">Free STEM Kit Registration</h2>
+                        </div>
+                        <div class="space-y-4 mb-6">
+                            <div class="bg-blue-50 border-l-4 border-blue-500 p-4">
+                                <p class="text-sm text-gray-700"><strong>Oregon FLL State Championships</strong></p>
+                                <p class="text-sm text-gray-600 mt-1">Register your team to receive a free STEM kit! Each team gets one kit while supplies last.</p>
+                            </div>
+
+                            <div class="grid grid-cols-3 gap-2 text-center">
+                                <div class="bg-green-50 p-3 rounded">
+                                    <div class="text-green-600 flex justify-center mb-1">${icons.package}</div>
+                                    <p class="text-xs font-semibold text-gray-700">Arduino</p>
+                                    <p class="text-lg font-bold text-green-600">${inv.arduino.total - inv.arduino.assigned}</p>
+                                </div>
+                                <div class="bg-blue-50 p-3 rounded">
+                                    <div class="text-blue-600 flex justify-center mb-1">${icons.package}</div>
+                                    <p class="text-xs font-semibold text-gray-700">Robot</p>
+                                    <p class="text-lg font-bold text-blue-600">${inv.robot.total - inv.robot.assigned}</p>
+                                </div>
+                                <div class="bg-purple-50 p-3 rounded">
+                                    <div class="text-purple-600 flex justify-center mb-1">${icons.package}</div>
+                                    <p class="text-xs font-semibold text-gray-700">STEM</p>
+                                    <p class="text-lg font-bold text-purple-600">${inv.stem.total - inv.stem.assigned}</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button onclick="navigate('register')" class="w-full bg-purple-600 text-white py-3 rounded-lg font-semibold hover:bg-purple-700 transition duration-200">
+                            Register Your Team
+                        </button>
+                    </div>
+                    
+                    <div class="mt-6 text-center">
+                        <p class="text-sm text-white opacity-90">App created by Ivan & Inaaya, friends of FLL Teams 70511, 70695, 71076</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Render register view
+        function renderRegister() {
+            return `
+                <div class="min-h-screen bg-gradient-to-br from-blue-500 to-purple-600 p-6 flex flex-col items-center justify-center">
+                    <div class="bg-white rounded-lg shadow-2xl p-8 max-w-md w-full">
+                        <button onclick="navigate('home')" class="text-gray-600 hover:text-gray-800 mb-4 flex items-center text-sm">
+                            ← Back to Home
+                        </button>
+
+                        <h2 class="text-2xl font-bold text-gray-800 mb-6 text-center">Team Registration</h2>
+
+                        ${state.success ? `
+                            <div class="bg-green-50 border-l-4 border-green-500 p-4 mb-4 flex items-start">
+                                <div class="text-green-500 mr-2 flex-shrink-0 mt-0.5">${icons.check}</div>
+                                <div>
+                                    <p class="text-sm font-semibold text-green-800">${state.success}</p>
+                                    <p class="text-xs text-green-700 mt-1">Please visit the DIY Workshop table to collect your kit!</p>
+                                </div>
+                            </div>
+                        ` : ''}
+
+                        ${state.error ? `
+                            <div class="bg-red-50 border-l-4 border-red-500 p-4 mb-4 flex items-start">
+                                <div class="text-red-500 mr-2 flex-shrink-0 mt-0.5">${icons.alert}</div>
+                                <p class="text-sm text-red-800">${state.error}</p>
+                            </div>
+                        ` : ''}
+
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">
+                                    FLL Team Number <span class="text-red-500">*</span>
+                                </label>
+                                <input type="text" id="teamNumber" value="${state.teamNumber}" 
+                                    placeholder="e.g., 70511"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent">
+                                <div id="teamNameDisplay">
+                                    ${state.detectedTeamName ? `
+                                        <div class="mt-2 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                                            <p class="text-sm text-blue-900">
+                                                <strong>Is this your team?</strong><br>
+                                                <span class="text-blue-700">${state.detectedTeamName}</span>
+                                            </p>
+                                        </div>
+                                    ` : ''}
+                                </div>
+                            </div>
+
+                            <button onclick="handleRegister()" class="w-full bg-purple-600 text-white py-3 rounded-lg font-semibold hover:bg-purple-700 transition duration-200">
+                                Register & Get Kit Assignment
+                            </button>
+                        </div>
+
+                        <div class="mt-6 text-center">
+                            <p class="text-xs text-gray-600">Kits are randomly assigned to ensure fair distribution across all teams.</p>
+                        </div>
+                    </div>
+                    
+                    <div class="mt-6 text-center">
+                        <p class="text-sm text-white opacity-90">App created by Ivan & Inaaya, friends of FLL Teams 70511, 70695, 71076</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Render admin view
+        function renderAdmin() {
+            const inv = state.kitInventory;
+            return `
+                <div class="min-h-screen bg-gray-100 p-6">
+                    <div class="max-w-6xl mx-auto">
+                        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                            <div class="flex justify-between items-center mb-6">
+                                <h2 class="text-2xl font-bold text-gray-800 flex items-center">
+                                    <span class="mr-2">${icons.users}</span>
+                                    Workshop Admin Dashboard
+                                </h2>
+                                <button onclick="navigate('home')" class="bg-gray-200 text-gray-700 px-4 py-2 rounded-lg hover:bg-gray-300">
+                                    Back to Home
+                                </button>
+                            </div>
+
+                            ${!firebaseInitialized ? `
+                                <div class="bg-yellow-50 border-l-4 border-yellow-500 p-4 mb-6">
+                                    <p class="text-sm text-yellow-800">
+                                        <strong>⚠️ Firebase Not Configured</strong><br>
+                                        Cross-device syncing is disabled. Data is stored locally only.
+                                    </p>
+                                </div>
+                            ` : ''}
+
+                            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                                <div class="bg-gradient-to-br from-green-400 to-green-600 text-white p-4 rounded-lg">
+                                    <p class="text-sm opacity-90">Arduino Kits</p>
+                                    <p class="text-3xl font-bold">${inv.arduino.total - inv.arduino.assigned}/${inv.arduino.total}</p>
+                                    <p class="text-xs opacity-75">Available</p>
+                                </div>
+                                <div class="bg-gradient-to-br from-blue-400 to-blue-600 text-white p-4 rounded-lg">
+                                    <p class="text-sm opacity-90">Robot Kits</p>
+                                    <p class="text-3xl font-bold">${inv.robot.total - inv.robot.assigned}/${inv.robot.total}</p>
+                                    <p class="text-xs opacity-75">Available</p>
+                                </div>
+                                <div class="bg-gradient-to-br from-purple-400 to-purple-600 text-white p-4 rounded-lg">
+                                    <p class="text-sm opacity-90">STEM Kits</p>
+                                    <p class="text-3xl font-bold">${inv.stem.total - inv.stem.assigned}/${inv.stem.total}</p>
+                                    <p class="text-xs opacity-75">Available</p>
+                                </div>
+                                <div class="bg-gradient-to-br from-gray-700 to-gray-900 text-white p-4 rounded-lg">
+                                    <p class="text-sm opacity-90">Total Registered</p>
+                                    <p class="text-3xl font-bold">${state.registrations.length}</p>
+                                    <p class="text-xs opacity-75">Teams</p>
+                                    <p class="text-xs opacity-50 mt-1">
+                                        ${firebaseInitialized ? '✓ Live sync' : '⚠ Local only'}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div class="flex justify-end mb-4">
+                                <button onclick="handleReset()" class="bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 text-sm">
+                                    🔒 Reset All Data
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="bg-white rounded-lg shadow-lg p-6">
+                            <h3 class="text-xl font-bold text-gray-800 mb-4">Registered Teams</h3>
+                            
+                            ${state.registrations.length === 0 ? `
+                                <p class="text-gray-500 text-center py-8">No teams registered yet.</p>
+                            ` : `
+                                <div class="overflow-x-auto">
+                                    <table class="w-full">
+                                        <thead>
+                                            <tr class="bg-gray-50 border-b border-gray-200">
+                                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Team #</th>
+                                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Team Name</th>
+                                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Kit Assigned</th>
+                                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Time</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            ${state.registrations.map(reg => {
+                                                const colorClass = reg.kitType === 'arduino' ? 'bg-green-100 text-green-800' :
+                                                                   reg.kitType === 'robot' ? 'bg-blue-100 text-blue-800' :
+                                                                   'bg-purple-100 text-purple-800';
+                                                return `
+                                                    <tr class="border-b border-gray-100 hover:bg-gray-50">
+                                                        <td class="px-4 py-3 text-sm font-medium text-gray-900">${reg.teamNumber}</td>
+                                                        <td class="px-4 py-3 text-sm text-gray-700">${reg.teamName}</td>
+                                                        <td class="px-4 py-3 text-sm">
+                                                            <span class="px-2 py-1 rounded-full text-xs font-semibold ${colorClass}">
+                                                                ${reg.kitName}
+                                                            </span>
+                                                        </td>
+                                                        <td class="px-4 py-3 text-sm text-gray-500">
+                                                            ${new Date(reg.timestamp).toLocaleTimeString()}
+                                                        </td>
+                                                    </tr>
+                                                `;
+                                            }).join('')}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            `}
+                        </div>
+                        
+                        <div class="mt-6 text-center">
+                            <p class="text-sm text-gray-600">App created by Ivan & Inaaya, friends of FLL Teams 70511, 70695, 71076</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Main render function
+        function render() {
+            const app = document.getElementById('app');
+            
+            if (state.view === 'home') {
+                app.innerHTML = renderHome();
+            } else if (state.view === 'register') {
+                app.innerHTML = renderRegister();
+                
+                const teamNumberInput = document.getElementById('teamNumber');
+                if (teamNumberInput) {
+                    teamNumberInput.addEventListener('input', (e) => {
+                        const cursorPos = e.target.selectionStart;
+                        const oldValue = state.teamNumber;
+                        
+                        handleTeamNumberInput(e.target.value);
+                        
+                        e.target.value = state.teamNumber;
+                        
+                        const newPos = cursorPos - (oldValue.length - state.teamNumber.length);
+                        e.target.setSelectionRange(newPos, newPos);
+                        
+                        const teamNameDisplay = document.getElementById('teamNameDisplay');
+                        if (teamNameDisplay) {
+                            if (state.detectedTeamName) {
+                                teamNameDisplay.innerHTML = `
+                                    <div class="mt-2 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                                        <p class="text-sm text-blue-900">
+                                            <strong>Is this your team?</strong><br>
+                                            <span class="text-blue-700">${state.detectedTeamName}</span>
+                                        </p>
+                                    </div>
+                                `;
+                            } else {
+                                teamNameDisplay.innerHTML = '';
+                            }
+                        }
+                    });
+                    teamNumberInput.focus();
+                }
+            } else if (state.view === 'admin') {
+                app.innerHTML = renderAdmin();
+            }
+        }
+
+        // Initialize app
+        loadData();
+        render();
+    </script>
+</body>
+</html>
